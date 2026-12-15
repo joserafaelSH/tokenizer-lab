@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 4: Regex splitting</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0003-bpe-encode.html">Lesson 3</a> · Lesson 4 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 5 of the roadmap</div>
+<h1>Regex splitting: stop merges from crossing categories</h1>
+<div class="win"><b>Your win today:</b> split a sentence by hand the way GPT-4 does, and explain why no token can mix letters with digits.</div>
+
+<h2>1. The problem, in your own data</h2>
+<p>I trained both of your tokenizers on <code>kakashi_hatake.txt</code> with <code>vocab_size=512</code> and looked for tokens that contain both a letter and a digit:</p>
+<table><tr><th>tokenizer</th><th>tokens in the file</th><th>letter+digit tokens</th></tr>
+<tr><td>BasicTokenizer</td><td>7,728</td><td><code>b'Team 7'</code></td></tr>
+<tr><td>RegexTokenizer</td><td>7,859</td><td>none</td></tr></table>
+<p><code>BasicTokenizer</code> only sees a flat stream of bytes, so it merges whatever is frequent, even across a word, a space and a number. The regex tokenizer first cuts the text into <b>chunks</b>, then runs BPE <i>inside each chunk only</i>. Nothing can merge across a chunk boundary, so a token cannot span a word and a number. The price here: slightly more tokens (one small file, so don't generalize); the gain: tokens that mean something.
+<span class="src">Source: <a href="https://github.com/karpathy/minbpe/blob/master/exercise.md">minbpe exercise, step 2</a>: "no tokens that go across categories".</span></p>
+
+<h2>2. The pattern, in pieces</h2>
+<p>This lesson covers four alternatives of the seven. <code>regex.findall</code> tries them left to right at each position; the first that matches wins.</p>
+<table><tr><th>alternative</th><th>matches</th><th>example</th></tr>
+<tr><td><code>'(?i:[sdmt]|ll|ve|re)</code></td><td>a contraction ending</td><td><code>'t</code>, <code>'LL</code></td></tr>
+<tr><td><code>[^\r\n\p{L}\p{N}]?+\p{L}+</code></td><td>letters, with at most one non-letter, non-digit, non-newline character in front (usually a space)</td><td><code> world</code></td></tr>
+<tr><td><code>\p{N}{1,3}</code></td><td>one to three digits</td><td><code>123</code></td></tr>
+<tr><td><code> ?[^\s\p{L}\p{N}]++[\r\n]*</code></td><td>punctuation or symbols, an optional leading space, trailing newlines</td><td><code> !?</code></td></tr></table>
+<p><code>\p{L}</code> means "any letter in any language" and <code>\p{N}</code> "any digit". Python's built-in <code>re</code> has no <code>\p{…}</code>, which is why the repo uses the <code>regex</code> module. <code>?+</code> and <code>++</code> are <b>possessive</b>: once matched, they never give characters back. The other three alternatives handle whitespace and have a trick (<code>(?!\S)</code>); that is lesson 5.
+<span class="src">Docs: <a href="https://pypi.org/project/regex/">regex</a>.</span></p>
+
+<h2>3. Real output</h2>
+<pre><code>"dog. dog! dog"     -> ['dog', '.', ' dog', '!', ' dog']
+"I don't know"      -> ['I', ' don', "'t", ' know']
+"x = 12345678"      -> ['x', ' =', ' ', '123', '456', '78']
+"lol123 😉"         -> ['lol', '123', ' 😉']</code></pre>
+<p>Notice the space belongs to the <i>following</i> word (<code> dog</code>), so <code>dog</code> at the start of a text and <code> dog</code> after a space are different chunks, hence different tokens. In GPT-4's own tokenizer, <code>"the"</code> and <code>" the"</code> are each a single token, but not the same one. And <code>12345678</code> arrives as <code>123 | 456 | 78</code>: the model never sees the number as one unit. This is one root of the odd arithmetic that Karpathy lists among the quirks of tokenization.
+<span class="src">Source: output from your <code>regex_tokenizer.py</code> pattern and <code>tiktoken</code> <code>cl100k_base</code>; the quirks list is in <a href="https://github.com/karpathy/minbpe/blob/master/lecture.md">lecture.md</a>.</span></p>
+
+<h2>4. Check yourself</h2>
+<div class="quiz" data-q="How does the pattern split 'a! b' (a, bang, space, b)?" data-correct="1"
+ data-options='["a, !, space, b","a, !, space+b","a, ! space, b","a!, space, b"]'
+ data-explain="'!' is punctuation (4th alternative); then ' b' is an optional leading space plus letters (2nd)."></div>
+<div class="quiz" data-q="How is '12345' chunked?" data-correct="2"
+ data-options='["12345 as one chunk","12, 34, 5 chunks","123, 45 as chunks","1, 2, 3, 4, 5"]'
+ data-explain="\p{N}{1,3} takes up to three digits at a time, left to right."></div>
+<div class="quiz" data-q="Why can no token mix a letter with a digit?" data-correct="0"
+ data-options='["Merges never cross a chunk boundary","The pattern bans such byte pairs","Training skips tokens that contain digits","encode throws away mixed tokens"]'
+ data-explain="Letters and digits fall in different alternatives, so they are always in different chunks, and BPE only merges inside a chunk."></div>
+<div class="quiz" data-q="Why does the repo import regex and not re?" data-correct="3"
+ data-options='["It runs faster than re on large files","It is the only one that can compile","It sorts the matches by length first","It supports \\p{L} and possessive syntax"]'
+ data-explain="The GPT pattern needs \p{L} / \p{N}, which re does not support."></div>
+<div class="quiz" data-q="From lesson 3: merges (t,h) then (h,e) were learned. Encode 'the'." data-correct="1"
+ data-options='["[t, he]","[th, e]","[th, he]","[t, h, e]"]'
+ data-explain="Earliest merge first: (t,h) applies, which uses the h."></div>
+
+<h2>5. Do this in your repo</h2>
+<p>Phase 5 is still unchecked in your <code>ROADMAP.md</code> though the code and tests exist. In <code>NOTES.md</code> write, in your own words, what the first four alternatives do (the roadmap asks for all, we'll finish next lesson). Then predict, and check with <code>regex.findall(GPT4_SPLIT_PATTERN, ...)</code>, the chunks of <code>"It's 2026!"</code>.</p>
+
+<h2>Read or watch next</h2>
+<p>Primary source: Karpathy, <a href="https://www.youtube.com/watch?v=zduSFxRajkE">Let's build the GPT Tokenizer</a>, the regex section. Reference: <a href="https://github.com/karpathy/minbpe/blob/master/exercise.md">exercise.md</a>.</p>
+<p class="note">Next lesson: the three whitespace alternatives, and why <code>\s+(?!\S)</code> exists.</p>
+<div class="ask"><b>Ask me anything.</b> For example: "why does the space stick to the next word and not the previous one?"</div>
+</main><script src="../assets/quiz.js"></script></body></html>

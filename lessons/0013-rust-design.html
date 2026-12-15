@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 13: Designing the Rust port</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0012-llm-quirks.html">Lesson 12</a> · Lesson 13 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 9 of the roadmap · design before code</div>
+<h1>Designing the Rust port: keep the idea, redesign the data</h1>
+<div class="win"><b>Your win today:</b> for each Python structure in the trainer, say what Rust type replaces it and why, and name the three places where a literal translation would be wrong.</div>
+
+<h2>1. Two facts I verified for you</h2>
+<ul><li><b>The GPT-4 pattern works in <code>fancy-regex</code> as it is.</b> I compiled the exact <code>GPT4_SPLIT_PATTERN</code> (lookahead, possessive quantifiers, <code>(?i:…)</code>, <code>\p{L}</code>) in a scratch Rust project. It gave the same chunks as Python for your examples (<code>"It's 2026!"</code> gives <code>It, 's, ' ', 202, 6, !</code>). Then I hashed every chunk of <code>kakashi_hatake.txt</code> (3,486 chunks) and of the first 2.25 MB of TinyStories (533,863 chunks): <b>identical hashes</b> in Rust and Python. This is a differential test in miniature.</li>
+<li><b>GPT-4 ids do not fit in <code>u16</code>.</b> The largest is 100,276 and <code>u16::MAX</code> is 65,535. Ids must be <code>u32</code>.</li></ul>
+<p class="note">Docs say <code>fancy-regex</code> is a backtracking engine and lists <code>BacktrackLimitExceeded</code> among its runtime errors, so matching returns a <code>Result</code> per match. Do not <code>unwrap()</code> it in the real code. Sources: <a href="https://docs.rs/fancy-regex/latest/fancy_regex/">fancy-regex docs</a>.</p>
+
+<h2>2. Python structure, Rust type, and why</h2>
+<table><tr><th>Python (your code)</th><th>Rust (suggested)</th><th>why it changes</th></tr>
+<tr><td><code>ids: list[int]</code></td><td><code>Vec&lt;u32&gt;</code></td><td>fixed-size integers; base bytes still fit in <code>u8</code> but share the id type</td></tr>
+<tr><td><code>merges: dict[(int,int)] -&gt; int</code></td><td><code>Vec&lt;(u32,u32)&gt;</code> plus <code>HashMap&lt;(u32,u32),u32&gt;</code> for lookup</td><td>new id is always <code>256 + position</code>, so order <i>is</i> the id; the map is only for encode</td></tr>
+<tr><td><code>vocab: dict[int, bytes]</code></td><td><code>Vec&lt;Vec&lt;u8&gt;&gt;</code> indexed by id</td><td>ids are dense, so an array beats a hash map</td></tr>
+<tr><td><code>Counter(chunks)</code>, <code>ids</code>, <code>weights</code></td><td><code>Vec&lt;(Vec&lt;u32&gt;, u64)&gt;</code></td><td>lesson 8's "distinct chunk + count"; the regex yields <code>&amp;str</code> slices that borrow from the text, no copies until you need them</td></tr>
+<tr><td><code>stats</code></td><td><code>HashMap&lt;(u32,u32), i64&gt;</code></td><td>signed, so "subtract then delete at 0" cannot underflow</td></tr>
+<tr><td><code>where</code> (<code>defaultdict(set)</code>)</td><td><code>HashMap&lt;(u32,u32), HashSet&lt;usize&gt;&gt;</code></td><td>same idea; see "mutation" below</td></tr>
+<tr><td>heap of <code>(-count, a, b)</code></td><td><code>BinaryHeap&lt;(u64, Reverse&lt;(u32,u32)&gt;)&gt;</code></td><td>Rust's heap is a <i>max</i>-heap (lesson 10)</td></tr></table>
+<p>I tested the heap key: pushing counts 3, 3, 4, 3 popped <code>4 (9,9)</code>, then <code>3 (2,1)</code>, <code>3 (2,9)</code>, <code>3 (5,6)</code>: highest count first, and on ties the smallest pair, exactly your Python rule.
+<span class="src">Docs: <a href="https://doc.rust-lang.org/std/collections/struct.BinaryHeap.html">BinaryHeap</a>, <a href="https://doc.rust-lang.org/std/cmp/struct.Reverse.html">Reverse</a>.</span></p>
+
+<h2>3. Three places where translating line by line goes wrong</h2>
+<ol><li><b>Mutation while iterating.</b> Python needed <code>list(where[pair])</code> to avoid a runtime error (lesson 9). Rust rejects the same pattern at <i>compile time</i> because you would borrow the set mutably while reading it. Collect the chunk indices into a <code>Vec</code> first, then loop over that. <a href="https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html">Rust Book, ownership</a>.</li>
+<li><b>Hash order is random.</b> Rust's <code>HashMap</code> uses a randomly seeded hasher, so its iteration order changes between runs. Your Python trainer is safe because the winner comes out of a heap with a total order (count, then pair), never from "whichever came first". <code>BasicTokenizer</code>'s <code>max(stats…)</code> is not safe: ties would resolve differently on every run (lesson 10). The explicit tie-break rule is what makes the Rust output repeatable. <a href="https://doc.rust-lang.org/std/collections/struct.HashMap.html">HashMap docs</a>.</li>
+<li><b>Parallel split + count.</b> Lesson 8 showed this phase is ~89% of the time and is linear, so <code>rayon</code> is the obvious tool. But you cannot cut the text at arbitrary byte offsets: a chunk (<code>' world'</code>, a run of spaces) could be split in two and change the result. Cut only at boundaries the pattern cannot span, or accept a rule and test against Python. This is the kind of bug the differential test will catch.</li></ol>
+
+<h2>4. Check yourself</h2>
+<div class="quiz" data-q="Why must token ids be u32 and not u16?" data-correct="1"
+ data-options='["u16 cannot hold any positive integer","GPT-4 ids reach above 65,535 in total","Rust forbids 16-bit integers in vectors","u32 is faster to compare than u16 is"]'
+ data-explain="cl100k_base has ids up to 100,276; u16::MAX is 65,535."></div>
+<div class="quiz" data-q="Why store merges in a Vec as well as a map?" data-correct="3"
+ data-options='["A Vec is always faster than a HashMap","HashMap cannot use tuples as keys","A Vec keeps the file smaller on disk","The position of a merge is its new id"]'
+ data-explain="new_id = 256 + index, so the ordered Vec is the model; the map only speeds up lookups in encode."></div>
+<div class="quiz" data-q="What key gives 'highest count, then smallest pair' in BinaryHeap?" data-correct="0"
+ data-options='["(count, Reverse(pair))","(Reverse(count), pair)","(pair, count)","(-count, pair)"]'
+ data-explain="BinaryHeap pops the greatest key: biggest count, and Reverse makes the smallest pair the greatest on ties. Tested above."></div>
+<div class="quiz" data-q="Why is the Python merge loop repeatable but a naive Rust copy might not be?" data-correct="2"
+ data-options='["Python integers are always sorted first","Rust compares tuples in a different way","Rust hash iteration order is random","Python has no problem with equal counts"]'
+ data-explain="If a choice depends on HashMap iteration order, results change between runs. A total order in the heap removes the dependency."></div>
+<div class="quiz" data-q="Why can't the text be cut at any byte for parallel counting?" data-correct="1"
+ data-options='["Threads cannot share a text slice at all","A cut can split a chunk and change it","Rayon only accepts files of fixed length","Regex needs the whole file in memory"]'
+ data-explain="The pattern's chunks (' world', runs of spaces) can span the cut, giving different chunks than the sequential run."></div>
+
+<h2>5. Do this: design on paper, in NOTES.md</h2>
+<p>Under a new heading "Rust design" in <code>NOTES.md</code>, write: (a) the Rust type of each of the seven rows above in your own words; (b) one thing you would <i>change</i> beyond my table, with a reason (for example, keeping all chunk ids in one flat <code>Vec&lt;u32&gt;</code>); (c) what your first differential test would compare. Do not write the code yet: the next lesson starts with <code>get_stats</code> and <code>merge</code> in a <code>rust/</code> cargo project.</p>
+<h2>Read next</h2>
+<p>Primary source: <a href="https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html">The Rust Book, chapter 4</a>. Rust is installed here (<code>rustc 1.99.0</code>), so you can start straight away.</p>
+<p class="note">Next lesson: <code>rust/</code>, <code>get_stats</code> and <code>merge</code> with the <code>aaabdaaabac</code> test.</p>
+<div class="ask"><b>Ask me anything.</b> For example: "what is a lifetime, and where would it appear in this design?"</div>
+</main><script src="../assets/quiz.js"></script></body></html>

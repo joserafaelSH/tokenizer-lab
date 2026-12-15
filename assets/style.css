@@ -1,0 +1,33 @@
+:root{--ink:#1d1d1f;--mute:#6b6b70;--bg:#fbfaf7;--rule:#e4e1d8;--acc:#9a3412;--ok:#166534;--bad:#991b1b;--code:#f1eee6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.6 Georgia,"Iowan Old Style",serif}
+main{max-width:44rem;margin:0 auto;padding:3rem 1.25rem 5rem}
+h1{font-size:2rem;line-height:1.2;margin:.2rem 0 .4rem}
+h2{font-size:1.25rem;margin:2.4rem 0 .6rem;border-top:1px solid var(--rule);padding-top:1.2rem}
+.kicker{color:var(--acc);font:600 .8rem/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.win{background:var(--code);border-left:4px solid var(--acc);padding:.7rem 1rem;margin:1rem 0}
+code,pre{font:.85em/1.5 Consolas,Menlo,monospace;background:var(--code)}
+code{padding:.05em .3em;border-radius:3px}
+pre{padding:.8rem 1rem;overflow-x:auto;border-radius:4px}
+pre code{padding:0;background:none}
+table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}
+th,td{border-bottom:1px solid var(--rule);padding:.35rem .5rem;text-align:left;font-family:Consolas,monospace}
+th{font-family:system-ui,sans-serif;color:var(--mute);font-weight:600}
+a{color:var(--acc)}
+.note{color:var(--mute);font-size:.9rem}
+.src{font:.85rem system-ui,sans-serif;color:var(--mute)}
+.quiz{border:1px solid var(--rule);border-radius:6px;padding:1rem;margin:1.2rem 0;background:#fff}
+.quiz p{margin:0 0 .6rem;font-weight:600}
+.quiz button{display:block;width:100%;text-align:left;margin:.3rem 0;padding:.5rem .7rem;font:inherit;font-size:.95rem;background:var(--bg);border:1px solid var(--rule);border-radius:4px;cursor:pointer}
+.quiz button:hover:not(:disabled){border-color:var(--acc)}
+.quiz button.right{border-color:var(--ok);background:#ecf7ee}
+.quiz button.wrong{border-color:var(--bad);background:#fbeeee}
+.quiz .fb{font-size:.9rem;margin-top:.5rem;color:var(--mute)}
+.ask{margin-top:2.5rem;padding:1rem;border:1px dashed var(--acc);border-radius:6px;font-size:.95rem}
+nav.crumbs{font:.85rem system-ui,sans-serif;margin-bottom:1.5rem}
+@media print{body{background:#fff}.quiz button{border:1px solid #999}}
+.stepper{border:1px solid var(--rule);border-radius:6px;padding:1rem;background:#fff;margin:1rem 0}
+.stepper .toks span{display:inline-block;font:.9rem Consolas,monospace;border:1px solid var(--rule);border-radius:4px;padding:.15rem .45rem;margin:.15rem}
+.stepper .toks span.new{border-color:var(--acc);background:#fdf0e8}
+.stepper button{font:inherit;font-size:.9rem;padding:.35rem .8rem;margin:.6rem .4rem 0 0;cursor:pointer}
+.stepper .info{font-size:.9rem;color:var(--mute);margin-top:.5rem}

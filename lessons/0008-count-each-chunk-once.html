@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 8: Count each chunk once</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0007-gpt4-parity.html">Lesson 7</a> · Lesson 8 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 8 of the roadmap · optimization 1 of 5</div>
+<h1>Count each distinct chunk once, with a weight</h1>
+<div class="win"><b>Your win today:</b> explain why <code>RegexTokenizer.train</code> works on unique chunks with counts, and why this trick would be impossible without the regex split.</div>
+
+<h2>1. The observation, measured on your files</h2>
+<table><tr><th>file</th><th>bytes</th><th>chunks</th><th>distinct</th><th>pair positions, all</th><th>pair positions, distinct</th></tr>
+<tr><td>kakashi_hatake.txt</td><td>18,154</td><td>3,486</td><td>1,111</td><td>14,668</td><td>6,701</td></tr>
+<tr><td>tinystories_valid.txt</td><td>22.5 M</td><td>5,332,776</td><td>13,625</td><td>17,169,825</td><td>80,237</td></tr></table>
+<p>On TinyStories, 5.3 million chunks are made of only 13,625 different ones (<code>.</code>, <code>,</code>, <code> the</code>, <code> and</code> …). Looking at each distinct chunk once cuts the number of pair positions from 17.2 million to 80 thousand, about 200 times fewer. The more text, the more it repeats.</p>
+
+<h2>2. The code</h2>
+<pre><code>chunk_counts = Counter(regex.findall(self.pattern, text))   # {chunk: how often}
+ids     = [list(chunk.encode("utf-8")) for chunk in chunk_counts]
+weights = list(chunk_counts.values())
+...
+get_stats(chunk_ids, stats, weight)       # each pair adds `weight`, not 1</code></pre>
+<p>That <code>weight</code> parameter is why <code>get_stats</code> in <code>base.py</code> has <code>counts=None, weight=1</code>: a pair in a chunk seen 197 times counts 197. I checked that the weighted totals are <b>exactly equal</b> to counting the full list of chunks one by one. Merging a pair into a distinct chunk once updates all 197 copies at once, since they are identical.
+<span class="src">Source: your <code>base.py</code> and <code>regex_tokenizer.py</code>; numbers measured by running the same <code>regex.findall</code> on your data files. Docs: <a href="https://docs.python.org/3/library/collections.html#collections.Counter">collections.Counter</a>.</span></p>
+
+<h2>3. Why this needs regex splitting</h2>
+<p>With <code>BasicTokenizer</code> the whole text is one long list of bytes; there is nothing to deduplicate. The split gives <b>natural units that repeat</b>. The regex pattern is not just about cleaner tokens (lesson 4): it also makes this speedup possible. For the Rust port, the data structure to keep is <i>distinct chunk + count</i> (a map from chunk to count, then a vector of <code>(Vec&lt;u32&gt;, u64)</code>), not the text.</p>
+
+<h2>4. Check yourself</h2>
+<div class="quiz" data-q="Why does BasicTokenizer get no benefit from this trick?" data-correct="1"
+ data-options='["It uses a different Python version","It has one long list with no repeating units","Its merges are stored in another format","It cannot count byte pairs in any way"]'
+ data-explain="Without chunks there is nothing to count by distinct unit; the split creates the repeats."></div>
+<div class="quiz" data-q="' the' occurs 197 times. How much does its pair (t, h) add to stats?" data-correct="2"
+ data-options='["It adds 1, once per distinct chunk","It adds 2, because there are two letters","It adds 197, the full chunk weight","It adds 1,111, the distinct chunk total"]'
+ data-explain="get_stats(chunk_ids, stats, weight) adds the weight for every pair in the chunk."></div>
+<div class="quiz" data-q="What gets cheaper on a bigger text, relative to its size?" data-correct="0"
+ data-options='["Counting, since distinct chunks grow slowly","Decoding, since ids decode in parallel","Saving, since the model file gets smaller","Splitting, since the regex runs less often"]'
+ data-explain="TinyStories: 22.5 MB has only 13,625 distinct chunks. Splitting still reads every byte."></div>
+<div class="quiz" data-q="Does the weighted count equal the full count?" data-correct="3"
+ data-options='["No, it is only an approximation","Yes, but only for English text","Only when every weight equals one","Yes, I checked it is exactly equal"]'
+ data-explain="Same totals, so training picks the same merges; the speedup changes the cost, not the result."></div>
+<div class="quiz" data-q="From lesson 7: which byte has the GPT-4 id 188?" data-correct="1"
+ data-options='["The newline byte","The NUL byte, 0x00","The ASCII letter a","The space character"]'
+ data-explain="newline is 198, space is 220, 'a' is 64."></div>
+
+<h2>5. Do this in your repo</h2>
+<p>Run <code>uv run python bench.py ../data/tinystories_valid.txt --vocab-size 1024</code> (it may take a while) and write down the training time. We'll use that number as the baseline when we look at the other optimizations. Then predict: if tinystories were 10 times longer, would training time grow ten-fold?</p>
+<h2>Read or watch next</h2>
+<p>Primary source: your own <code>bench.py</code> and the comments in <code>regex_tokenizer.py</code>. For BPE training background: <a href="https://arxiv.org/abs/1508.07909">Sennrich et al.</a> (the original paper describes the merge loop on a word-frequency dictionary, the same idea).</p>
+<p class="note">Next: incremental pair counts, and the <code>where</code> index.</p>
+<div class="ask"><b>Ask me anything.</b> For example: "why does the code keep one copy of each chunk but still count pairs correctly across the whole text?"</div>
+</main><script src="../assets/quiz.js"></script></body></html>

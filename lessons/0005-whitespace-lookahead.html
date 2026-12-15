@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 5: Whitespace and lookahead</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0004-regex-splitting.html">Lesson 4</a> · Lesson 5 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 5 of the roadmap</div>
+<h1>Whitespace: why <code>\s+(?!\S)</code> exists</h1>
+<div class="win"><b>Your win today:</b> predict how any run of spaces splits, and say why the <i>last</i> space goes to the next word.</div>
+
+<h2>1. The rule behind everything</h2>
+<p>Lesson 4 showed that a space sticks to the <b>start of the next word</b>: <code> world</code>. So if there are several spaces before a word, only <b>one</b> can go with the word. The others need a home. Three alternatives handle this, tried in this order:</p>
+<table><tr><th>alternative</th><th>matches</th></tr>
+<tr><td><code>\s*[\r\n]</code></td><td>whitespace ending in a newline, as one chunk</td></tr>
+<tr><td><code>\s+(?!\S)</code></td><td>a whitespace run <b>not followed by a non-space</b></td></tr>
+<tr><td><code>\s+</code></td><td>any whitespace; the fallback</td></tr></table>
+
+<h2>2. Lookahead in one sentence</h2>
+<p><code>(?!\S)</code> is a <b>negative lookahead</b>: "the next character must not be a non-space", and it consumes nothing. <code>\s+</code> is greedy, so it first takes every space, sees a word after them, fails the lookahead, and <b>backs off one character at a time</b> until the lookahead passes: that is, until what follows is a space. The result: it takes all spaces except the last, leaving the last for the word.</p>
+
+<h2>3. Real output</h2>
+<pre><code>"a b"      -> ['a', ' b']
+"a  b"     -> ['a', ' ', ' b']         2 spaces: 1 alone + 1 with b
+"a   b"    -> ['a', '  ', ' b']        3 spaces: 2 alone + 1 with b
+"a  "      -> ['a', '  ']              end of text: nothing follows, take all
+"a  1"     -> ['a', ' ', ' ', '1']     digits take no leading space: \s+ fallback
+"a \n b"   -> ['a', ' \n', ' b']       ends in newline: 1st alternative
+"    x"    -> ['   ', ' x']</code></pre>
+<p>This is why "end + space" (spaces at the end of a text, or before something that cannot take a space) and "space + start" (the last space plus the beginning of a word) behave differently: the first takes the whole run, the second leaves one space behind. For an LLM it means indentation in code, <code>    x</code>, becomes a few whitespace tokens plus <code> x</code>. 
+<span class="src">Source: output from your <code>GPT4_SPLIT_PATTERN</code>; pattern from <a href="https://github.com/karpathy/minbpe/blob/master/exercise.md">minbpe exercise.md</a>.</span></p>
+
+<h2>4. Check yourself</h2>
+<div class="quiz" data-q="How is 'a' + three spaces + 'b' split?" data-correct="2"
+ data-options='["a, one space, two spaces + b","a, three spaces, then the letter b","a, two spaces, then space + b","a, space, space, then space + b"]'
+ data-explain="The lookahead backs off one: two spaces alone, the last one joins b."></div>
+<div class="quiz" data-q="Why does 'a' + two trailing spaces keep both together?" data-correct="0"
+ data-options='["Nothing follows, so the lookahead passes","The trailing spaces count as a newline","Each space needs another word to join","The fallback runs before the first rule"]'
+ data-explain="At the end of the text, (?!\S) is true immediately, so the whole run matches."></div>
+<div class="quiz" data-q="Why is 'a' + two spaces + '1' split into three spaces-and-digit chunks?" data-correct="1"
+ data-options='["Digits always split from any other chunk","Digits cannot take a leading space","The lookahead rejects any number at all","Numbers are matched before whitespace is"]'
+ data-explain="The digit rule has no optional space, so the last space has nobody to join and the \s+ fallback takes it."></div>
+<div class="quiz" data-q="Does a negative lookahead consume the characters it checks?" data-correct="3"
+ data-options='["Yes, but it gives them back","Yes, always, one character only","Only when the match fails","No, it only looks and consumes nothing"]'
+ data-explain="Lookaheads test what comes next without moving the position."></div>
+<div class="quiz" data-q="From lesson 4: how is '12345' chunked?" data-correct="1"
+ data-options='["12, 34, 5","123, 45","1234, 5","12345"]'
+ data-explain="\p{N}{1,3}: up to three digits, greedy, left to right."></div>
+
+<h2>5. Do this in your repo</h2>
+<p>Run <code>regex.findall(GPT4_SPLIT_PATTERN, s)</code> for <code>"x\n    y"</code> (a newline then four spaces). Predict first. Which alternative produces each chunk?</p>
+<h2>Read or watch next</h2>
+<p>Primary source: Karpathy, <a href="https://www.youtube.com/watch?v=zduSFxRajkE">Let's build the GPT Tokenizer</a>, the regex section.</p>
+<p class="note">Next lesson: special tokens, and why <code>&lt;|endoftext|&gt;</code> can crash a naive encoder.</p>
+<div class="ask"><b>Ask me anything.</b> For example: "what would happen if the last alternative were removed?"</div>
+</main><script src="../assets/quiz.js"></script></body></html>

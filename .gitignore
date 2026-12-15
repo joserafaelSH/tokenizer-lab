@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+
+# Rust
+target/
+
+# Trained models and large data
+models/
+data/*
+!data/kakashi_hatake.txt

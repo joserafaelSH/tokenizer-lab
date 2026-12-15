@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Glossary</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<div class="kicker">Reference</div><h1>Glossary</h1>
+<table>
+<tr><th>Term</th><th>Meaning (as used in this repo)</th></tr>
+<tr><td>code point</td><td>Integer 0–1,114,111 identifying a Unicode character; <code>ord(c)</code>. (Lesson 1)</td></tr>
+<tr><td>byte</td><td>Integer 0–255. The base tokens: ids 0–255 in <code>vocab</code>. (Lesson 1)</td></tr>
+<tr><td>encoding</td><td>Rule mapping code points to bytes; here always UTF-8. (Lesson 1)</td></tr>
+<tr><td>token</td><td>An entry of <code>vocab</code>: a <code>bytes</code> value with an integer id. May be an incomplete character. (Lesson 1)</td></tr>
+<tr><td>replacement char �</td><td>What <code>decode(errors="replace")</code> yields for invalid bytes. (Lesson 1)</td></tr>
+<tr><td>pair</td><td>Two adjacent token ids. (Lesson 2)</td></tr>
+<tr><td>merge</td><td>A rule: pair becomes a new id; also the act of replacing it. (Lesson 2)</td></tr>
+<tr><td>BPE</td><td>Byte Pair Encoding: repeatedly merge the most frequent pair. (Lesson 2)</td></tr>
+<tr><td>merge order (rank)</td><td>The position a merge was learned at; its new id. Lower is applied first when encoding. (Lesson 3)</td></tr>
+<tr><td>chunk</td><td>A piece of text cut out by the split pattern. BPE merges only inside one chunk. Not the same as a pair. (Lesson 4)</td></tr>
+<tr><td>split pattern</td><td>The regex (GPT-4: <code>GPT4_SPLIT_PATTERN</code>) used to cut text into chunks before BPE. (Lesson 4)</td></tr>
+<tr><td>possessive quantifier</td><td><code>?+</code>, <code>++</code>: matches and never gives back. (Lesson 4)</td></tr>
+<tr><td>lookahead</td><td><code>(?!\S)</code>: a check on what comes next that consumes nothing. (Lesson 5)</td></tr>
+<tr><td>special token</td><td>A string mapped to one id by hand, outside the merges, e.g. <code>&lt;|endoftext|&gt;</code> = 100257. (Lesson 6)</td></tr>
+<tr><td>allowed_special</td><td>Encode mode: <code>"all"</code>, <code>"none"</code>, <code>"none_raise"</code> (default) or a set. (Lesson 6)</td></tr>
+<tr><td>rank (tiktoken)</td><td>tiktoken's name for a token id; lower rank means learned earlier. (Lesson 7)</td></tr>
+<tr><td>byte shuffle</td><td>The permutation from raw byte (0–255) to GPT-4's id for that byte. (Lesson 7)</td></tr>
+<tr><td>recover merges</td><td>Rebuilding <code>(a, b) -&gt; id</code> pairs from tiktoken's <code>{bytes: rank}</code> table. (Lesson 7)</td></tr>
+<tr><td>weight</td><td>How many times a distinct chunk occurs in the text; each pair in it counts that many times. (Lesson 8)</td></tr>
+<tr><td>where index</td><td><code>where[pair]</code>: the set of chunk indices containing that pair; limits each merge to the chunks that can change. (Lesson 9)</td></tr>
+<tr><td>incremental update</td><td>After a merge, subtract the old pairs and add the new pairs of changed chunks only, rather than recounting. (Lesson 9)</td></tr>
+<tr><td>lazy deletion</td><td>Leave outdated heap entries in place; discard them only when popped and found stale. (Lesson 10)</td></tr>
+<tr><td>stale entry</td><td>A heap entry whose count no longer matches <code>stats</code>. (Lesson 10)</td></tr>
+<tr><td>tie-break rule</td><td>How equal counts are resolved: RegexTokenizer picks the smallest pair; BasicTokenizer the first seen. (Lesson 10)</td></tr>
+<tr><td>reference (oracle)</td><td>A slow, obviously-correct implementation (<code>tests/reference.py</code>) the fast one must match. (Lesson 11)</td></tr>
+<tr><td>differential test</td><td>Run two implementations on the same input and compare outputs; used again between Rust and Python. (Lessons 11, 13)</td></tr>
+</table><p class="note">New terms are added each lesson and must be used consistently.</p></main></body></html>

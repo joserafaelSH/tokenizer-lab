@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 9: Touch only what changed</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0008-count-each-chunk-once.html">Lesson 8</a> · Lesson 9 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 8 of the roadmap · optimization 2 of 5</div>
+<h1>Touch only what changed: incremental counts and the <code>where</code> index</h1>
+<div class="win"><b>Your win today:</b> explain what <code>where</code> is for, and trace one merge through the "subtract old, add new" loop.</div>
+
+<h2>1. Why it still matters</h2>
+<p>Lesson 8's measurement showed the merge loop is small <i>now</i>. That is because of this lesson. I trained on 2.25 MB with vocab 1024, using unique chunks and weights, in two ways:</p>
+<table><tr><th>merge loop</th><th>time</th><th>same merges?</th></tr>
+<tr><td>recount every pair after every merge</td><td>6.88 s</td><td rowspan="2">yes, identical</td></tr>
+<tr><td>incremental update + heap (your code)</td><td>0.37 s</td></tr></table>
+<p>About 19 times faster, same output. That is the standard you set in the roadmap: the fast version must produce the same merges as a slow reference with the same tie-break (your <code>tests/reference.py</code>).</p>
+
+<h2>2. The idea</h2>
+<p>A merge changes only the chunks that <i>contain</i> the winning pair. Everything else keeps its counts. So keep, for every pair, a set of the chunks it occurs in:</p>
+<pre><code>where[pair] = {indices of chunks that contain the pair}     # defaultdict(set)</code></pre>
+<p>For the winning pair, visit only <code>where[pair]</code>. For each such chunk, with weight <code>w</code>:</p>
+<ol><li><b>Subtract</b> every old pair of the chunk from <code>stats</code> (by <code>w</code>); delete a pair at 0; remove the chunk from the pair's <code>where</code>.</li>
+<li><b>Merge</b> the pair inside the chunk.</li>
+<li><b>Add</b> every new pair of the merged chunk to <code>stats</code> (by <code>w</code>) and to <code>where</code>.</li></ol>
+<p>Then <code>del where[pair]</code>: the merged pair no longer exists anywhere. Subtracting <i>all</i> old pairs and adding <i>all</i> new ones is simpler than fixing only the neighbours of the merge, and the cost is proportional to the length of a short chunk.
+<span class="src">Source: your <code>regex_tokenizer.py</code> (steps 2 and 4); timings from running it against a recount version of the same loop.</span></p>
+
+<h2>3. Three details that show real understanding</h2>
+<ul><li><code>for i in list(where[pair])</code>: the loop calls <code>where[old_pair].discard(i)</code>, and one of those <code>old_pair</code>s is <code>pair</code> itself. Iterating a set while changing it raises <code>RuntimeError</code>, so you iterate over a <b>copy</b>.</li>
+<li><code>for old_pair in set(itertools.pairwise(old_ids))</code> when discarding: a chunk can contain the same pair several times, but <code>where</code> stores each chunk once. A set avoids repeated work.</li>
+<li><code>if stats[old_pair] == 0: del stats[old_pair]</code>: pairs with count zero must disappear, or the heap (next lesson) could pick a pair that no longer exists.</li></ul>
+
+<h2>4. Check yourself</h2>
+<div class="quiz" data-q="What does the where index save?" data-correct="1"
+ data-options='["It stores the count of every pair","It skips chunks without the best pair","It lets us avoid using the heap","It keeps merges in the order learned"]'
+ data-explain="Only chunks listed in where[pair] can change when that pair is merged."></div>
+<div class="quiz" data-q="Why is the loop written over list(where[pair]) and not where[pair]?" data-correct="3"
+ data-options='["list() sorts the chunk indices first","It makes the loop run faster in Python","It stops the same chunk being visited twice","The set is modified while the loop runs"]'
+ data-explain="discard() changes the set during iteration, which raises RuntimeError; a copy is safe."></div>
+<div class="quiz" data-q="A chunk holds the pair (a, b) three times. How many times is it in where[(a, b)]?" data-correct="0"
+ data-options='["Once, because a set stores each chunk once","Three times, once for each occurrence","Zero times, as repeated pairs are skipped","Twice, with the first one left out"]'
+ data-explain="where holds chunk indices in a set; stats holds the occurrence counts."></div>
+<div class="quiz" data-q="For the Rust port, why would the same loop need care?" data-correct="2"
+ data-options='["Rust has no HashSet type at all","Rust cannot store tuples as keys","The index is mutated while iterated","Rust integers cannot be subtracted"]'
+ data-explain="Rust's borrow rules reject changing a collection while iterating it; clone the indices first, or collect updates and apply them after."></div>
+<div class="quiz" data-q="From lesson 8: a chunk with weight 197 contains the pair once. What is added to stats?" data-correct="1"
+ data-options='["It adds 1","It adds 197","It adds 198","It adds 196"]'
+ data-explain="Each pair adds the chunk weight."></div>
+
+<h2>5. Do this in your repo</h2>
+<p>Pick a tiny text such as <code>"aaabdaaabac"</code> and, on paper, run one merge of step 4: write <code>ids</code>, <code>weights</code>, <code>stats</code> and <code>where</code> before and after merging <code>(97, 97)</code>. Tell me what <code>where[(97, 97)]</code> held before it was deleted.</p>
+<h2>Read or watch next</h2>
+<p>Primary source: your <code>tests/reference.py</code> next to <code>regex_tokenizer.py</code>: reading the slow version beside the fast one is the best lesson. Python docs: <a href="https://docs.python.org/3/library/collections.html#collections.defaultdict">defaultdict</a>.</p>
+<p class="note">Next: the priority queue with lazy deletion.</p>
+<div class="ask"><b>Ask me anything.</b> For example: "why subtract all old pairs instead of only the neighbours of the merge?"</div>
+</main><script src="../assets/quiz.js"></script></body></html>

@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 12: What the model actually sees</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0011-encode-cache-and-reference.html">Lesson 11</a> · Lesson 12 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Mission: understand LLM behaviour about tokens</div>
+<h1>What the model actually sees</h1>
+<div class="win"><b>Your win today:</b> look at a piece of text and predict a model's trouble with it from its tokens, using only the pieces you built.</div>
+
+<h2>1. A model never sees letters or digits, only token ids</h2>
+<p>Everything below was produced by <code>tiktoken</code>'s <code>cl100k_base</code>, the tokenizer your <code>GPT4Tokenizer</code> matches. Other models use other tokenizers, so counts differ. The claim that many LLM oddities "trace back to tokenization" comes from Karpathy's lecture; it is a major cause, not the only one.
+<span class="src">Source: <a href="https://github.com/karpathy/minbpe/blob/master/lecture.md">lecture.md</a>, "Brief taste of the complexities of tokenization".</span></p>
+
+<h2>2. Numbers: your answer, made precise</h2>
+<p>Tokenization doesn't "break" numbers at random. Lesson 4's rule <code>\p{N}{1,3}</code> cuts digits into groups of up to three, <b>from the left</b>:</p>
+<pre><code>1234        -> ['123', '4']
+12345       -> ['123', '45']
+123456      -> ['123', '456']
+1234567     -> ['123', '456', '7']
+1234+5678=6912 -> ['123','4','+','567','8','=','691','2']</code></pre>
+<p>Why this hurts arithmetic: school arithmetic aligns digits by <b>place value from the right</b> (ones with ones). But the groups are cut from the left, so the ones digit sits alone in <code>1234</code> and inside <code>45</code> in <code>12345</code>. The same place value lands in a different position and a different token depending on how long the number is. On top of that, <code>'123'</code> is one token with its own learned vector; the model has to learn what it means in each context.</p>
+
+<h2>3. Spelling and whitespace</h2>
+<pre><code>"strawberry"   -> ['str', 'aw', 'berry']        3 tokens, no single letters
+" strawberry"  -> [' strawberry']                1 token (a leading space changes everything)
+"the" / " the" -> ['the'] / [' the']             different tokens, different ids
+"hello  world" -> ['hello', ' ', ' world']       lesson 5 in action</code></pre>
+<p>To count the <code>r</code>s in "strawberry" the model would have to know which letters each of three tokens contains. It learns that only indirectly, from text that happens to spell the word out.</p>
+
+<h2>4. Languages cost different amounts</h2>
+<table><tr><th>text</th><th>characters</th><th>bytes</th><th>tokens</th></tr>
+<tr><td>Hello, how are you?</td><td>19</td><td>19</td><td>6</td></tr>
+<tr><td>Olá, como você está?</td><td>20</td><td>23</td><td>7</td></tr>
+<tr><td>こんにちは、お元気ですか?</td><td>13</td><td>37</td><td>8</td></tr>
+<tr><td>안녕하세요, 어떻게 지내세요?</td><td>16</td><td>40</td><td>16</td></tr></table>
+<p>The Korean sentence needs about one token per <i>character</i>, English about one per three characters. And several Korean tokens are the broken pieces from lesson 1: printing them one by one gives <code>�</code> because a token can hold half a character. The same context window holds less Korean text, and costs more per sentence.</p>
+
+<h2>5. Check yourself</h2>
+<div class="quiz" data-q="How does GPT-4's tokenizer split '12345'?" data-correct="2"
+ data-options='["It keeps 12345 as one token","It gives 1, 2, 3, 4 and 5","It gives 123 and then 45","It gives 12 and then 345"]'
+ data-explain="Digits are grouped by \p{N}{1,3} from the left: 123, 45."></div>
+<div class="quiz" data-q="Why does that make column arithmetic hard?" data-correct="0"
+ data-options='["The ones digit lands in different positions","Digits are separated by hidden spaces","Every digit is one very rare token","The plus sign is never one token"]'
+ data-explain="Groups are cut from the left, but place value counts from the right, so alignment depends on length."></div>
+<div class="quiz" data-q="' strawberry' is 1 token, 'strawberry' is 3. Which lesson explains it?" data-correct="3"
+ data-options='["Lesson 3, merges apply earliest first","Lesson 1, UTF-8 uses several bytes","Lesson 6, special tokens skip the merges","Lesson 4, the space joins the next word"]'
+ data-explain="The space is part of the chunk ' strawberry', and the vocabulary learned that whole chunk as a token."></div>
+<div class="quiz" data-q="Why is Korean text costlier than English text here?" data-correct="1"
+ data-options='["Korean letters are always rare in text","Fewer Korean merges were learned, so tokens are shorter","Korean bytes are never merged at all","The Korean regex split is much slower"]'
+ data-explain="With less Korean in the training data, merges for it are fewer; many tokens stay near one per character (or even a part of one)."></div>
+<div class="quiz" data-q="From lesson 11: why is the encode cache made per call?" data-correct="1"
+ data-options='["To use less memory when idle","A kept cache could be stale after train","Because dicts cannot be shared at all","So decode can reuse the same dict"]'
+ data-explain="train() or load() changes the merges, which would make a stored cache return old ids."></div>
+
+<h2>6. Do this in your repo</h2>
+<p>With <code>tiktoken</code> (as in <code>scrarch.py</code>), print the tokens for a Portuguese sentence of yours, for your own name with and without a leading space, and for a 7-digit phone number. Write one line in <code>NOTES.md</code> under "What surprised me".</p>
+<h2>Read or watch next</h2>
+<p>Primary source: Karpathy, <a href="https://www.youtube.com/watch?v=zduSFxRajkE">Let's build the GPT Tokenizer</a>, the section on tokenization oddities. Written list: <a href="https://github.com/karpathy/minbpe/blob/master/lecture.md">lecture.md</a>.</p>
+<p class="note">Next: the Rust design, deciding what to keep from the Python and what to change.</p>
+<div class="ask"><b>Ask me anything.</b> For example: "how would a tokenizer that splits every digit alone change arithmetic?"</div>
+</main><script src="../assets/quiz.js"></script></body></html>

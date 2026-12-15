@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 10: Priority queue with lazy deletion</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0009-incremental-counts.html">Lesson 9</a> · Lesson 10 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 8 of the roadmap · optimization 3 of 5</div>
+<h1>Finding the best pair fast: a heap with lazy deletion</h1>
+<div class="win"><b>Your win today:</b> explain why the heap in <code>train</code> keeps outdated entries on purpose, and how it decides to ignore them.</div>
+
+<h2>1. The problem</h2>
+<p>After lesson 9, each merge touches few pairs. But picking the next winner with <code>max(stats, ...)</code> would still scan <i>every</i> pair, every merge. A <b>priority queue</b> gives the best pair in logarithmic time instead. Python's <code>heapq</code> is a <b>min</b>-heap, so the code stores <code>(-count, a, b)</code>: the smallest tuple is the highest count, and on a tie, the smallest pair. That is your explicit tie-break rule from the roadmap.</p>
+
+<h2>2. The catch: counts change, heaps can't edit</h2>
+<p><code>heapq</code> has no "change the priority of this entry". So the code never edits. Whenever a pair's count changes it <b>pushes a fresh entry</b>, leaving the old one inside. When popping, it checks each entry against the truth:</p>
+<pre><code>while heap:
+    neg_count, a, b = heapq.heappop(heap)
+    if stats.get((a, b)) == -neg_count:      # entry still matches the real count?
+        pair, count = (a, b), -neg_count
+        break                                  # yes: this is the winner
+    # no: stale entry, drop it and pop again</code></pre>
+<p>This is <b>lazy deletion</b>: pay for cleanup only when a stale entry reaches the top. It is the same idea as the recipe in the Python docs, which marks entries as removed and adds a new one with the new priority; yours instead compares with the live <code>stats</code> dict.
+<span class="src">Docs: <a href="https://docs.python.org/3/library/heapq.html#priority-queue-implementation-notes">heapq, Priority Queue Implementation Notes</a>.</span></p>
+
+<h2>3. What it costs, measured</h2>
+<p>I instrumented your trainer (2.25 MB of TinyStories, vocab 1024) and counted heap operations:</p>
+<table><tr><th>merges</th><th>pushes</th><th>pops</th><th>stale pops</th></tr>
+<tr><td>768</td><td>34,074</td><td>16,213</td><td>15,445</td></tr></table>
+<p>About 95% of pops throw an entry away. That sounds wasteful, but each pop is cheap, and the alternative is a full scan over all pairs, 768 times. Extra entries are the price for never searching the heap.</p>
+
+<h2>4. Ties differ between your two trainers</h2>
+<p><code>BasicTokenizer</code> uses <code>max(stats, key=stats.__getitem__)</code>: on a tie, the first pair <i>seen</i> wins. <code>RegexTokenizer</code> uses the heap: on a tie, the <i>smallest pair</i> wins. They are not the same rule, so the two classes can learn different merges from the same text. That is why Phase 8 says to fix one explicit rule. For Rust, whose <code>HashMap</code> iteration order is random, only an explicit rule gives repeatable merges.</p>
+<p><b>Rust note:</b> <code>std::collections::BinaryHeap</code> is a <i>max</i>-heap, the opposite of <code>heapq</code>. You would store something like <code>(count, Reverse(pair))</code> so the largest count wins and ties pick the smallest pair. The design is yours to choose; this is a reason not to copy the Python line by line.</p>
+
+<h2>5. Check yourself</h2>
+<div class="quiz" data-q="Why does the heap store -count and not count?" data-correct="2"
+ data-options='["Negative numbers compare faster in Python","The pairs must be sorted alphabetically first","heapq is a min-heap, so highest comes first","Counts are stored as negative in stats too"]'
+ data-explain="heapq pops the smallest tuple; -count makes the biggest count the smallest value."></div>
+<div class="quiz" data-q="What makes a heap entry stale?" data-correct="0"
+ data-options='["Its count no longer equals the pair count in stats","Its pair has been merged at least one time","It was pushed before the previous merge started","Its pair is not the smallest on a count tie"]'
+ data-explain="The check is stats.get((a, b)) == -neg_count; if false the entry is outdated (or the pair is gone)."></div>
+<div class="quiz" data-q="Why not just update the existing entry's count in the heap?" data-correct="3"
+ data-options='["Heap entries are tuples, which Python forbids changing","The pairs would then be stored twice in total","The count is saved in the stats dict only once","Finding it costs a scan and changing it breaks order"]'
+ data-explain="heapq has no handle to an arbitrary entry; searching is a linear scan and editing in place would break the heap order."></div>
+<div class="quiz" data-q="95% of pops are stale. What is the right reading?" data-correct="1"
+ data-options='["It is a bug, since nothing should be stale","It is cheap cleanup; each pop is logarithmic","Training should recount all pairs more often","The heap should be rebuilt after every merge"]'
+ data-explain="Measured: 16,213 pops for 768 merges; still far cheaper than scanning every pair 768 times."></div>
+<div class="quiz" data-q="From lesson 9: what does where[pair] hold?" data-correct="1"
+ data-options='["The count of that pair in total","The chunks that contain that pair","The new id given to that pair","The merges learned up to now"]'
+ data-explain="A set of chunk indices, so a merge visits only chunks that contain the winning pair."></div>
+
+<h2>6. Do this in your repo</h2>
+<p>Add a counter around <code>heappop</code> in a scratch copy (like I did) and print stale pops for <code>kakashi_hatake.txt</code>. Is the stale share higher or lower than on TinyStories? Say why you think so.</p>
+<h2>Read next</h2>
+<p>Primary source: the <a href="https://docs.python.org/3/library/heapq.html#priority-queue-implementation-notes">heapq docs section</a>.</p>
+<p class="note">Next: the encode cache, and a check that the fast trainer still matches the slow reference.</p>
+<div class="ask"><b>Ask me anything.</b> For example: "could a stale entry ever look valid by accident?" (try it, then ask me.)</div>
+</main><script src="../assets/quiz.js"></script></body></html>

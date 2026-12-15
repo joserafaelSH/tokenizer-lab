@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 2: BPE training</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0001-text-is-bytes.html">Lesson 1</a> · Lesson 2 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 3 of the roadmap</div>
+<h1>BPE training: count pairs, merge the winner, repeat</h1>
+<div class="win"><b>Your win today:</b> run <code>BasicTokenizer.train</code> in your head, and explain it to someone in three steps.</div>
+
+<h2>1. The whole algorithm</h2>
+<p>Start with the bytes of the text. Then, <code>vocab_size - 256</code> times:</p>
+<ol><li><b>Count</b> every adjacent pair of ids (<code>get_stats</code>).</li>
+<li><b>Pick</b> the most frequent pair and give it the next free id.</li>
+<li><b>Replace</b> every occurrence with that id (<code>merge</code>).</li></ol>
+<p>The learned model is just the ordered list of merges. That is all <code>basic.model</code> contains: one <code>a b</code> pair per line; line number gives the id.
+<span class="src">Source: <a href="https://github.com/karpathy/minbpe/blob/master/lecture.md">minbpe lecture.md</a>; origin: <a href="https://arxiv.org/abs/1508.07909">Sennrich et al.</a></span></p>
+
+<h2>2. Step through it (guess first)</h2>
+<p>Text: <code>aaabdaaabac</code>, 3 merges. This is the test in your roadmap.</p>
+<div class="stepper" data-text="aaabdaaabac" data-merges="3"></div>
+<p>Three things to notice:</p>
+<ul><li><b>Merges stack.</b> Id 258 is built from 257, which is built from 256. Its bytes are <code>b'aaab'</code>.</li>
+<li><b>Counting overlaps, merging doesn't.</b> <code>(97, 97)</code> is counted 4 times, but only 2 replacements happen: in <code>aaa</code> the middle <code>a</code> can be used once.</li>
+<li><b>Ties exist.</b> At merge 2 two pairs both count 2. <code>max()</code> keeps the first one seen. Remember this: it matters for the fast trainer and for Rust.</li></ul>
+
+<h2>3. The Python, line by line</h2>
+<pre><code># base.py, get_stats
+for a, b in itertools.pairwise(ids):                # (x0,x1), (x1,x2), ...
+    counts[(a, b)] = counts.get((a, b), 0) + weight # tuple as dict key
+
+# basic.py, train
+most_frequent_pair = max(stats, key=stats.__getitem__)  # key with the largest value</code></pre>
+<p><code>max(stats, ...)</code> iterates the dict's <i>keys</i>; <code>key=</code> says "compare them by their count". Tuples can be dict keys because they are immutable. Python dicts keep insertion order, which is why the tie result is repeatable.
+<span class="src">Docs: <a href="https://docs.python.org/3/library/itertools.html#itertools.pairwise">pairwise</a>, <a href="https://docs.python.org/3/library/functions.html#max">max</a>.</span></p>
+
+<h2>4. Check yourself</h2>
+<div class="quiz" data-q="What does training actually have to save?" data-correct="1"
+ data-options='["The training text and its pair counts","The merged pairs, in the order learned","The 256 base bytes and their counts","Every token that appears in the text"]'
+ data-explain="The 256 bytes are fixed; each merge's id is 256 plus its position, so the ordered pairs rebuild everything."></div>
+<div class="quiz" data-q="In 'aaaa', how many times does get_stats count (a, a), and how many replacements does merge make?" data-correct="2"
+ data-options='["Counts two, replaces two","Counts four, replaces two","Counts three, replaces two","Counts three, replaces three"]'
+ data-explain="pairwise gives 3 overlapping pairs; merge consumes both elements, so only 2 non-overlapping replacements."></div>
+<div class="quiz" data-q="Training stops before reaching vocab_size. Why can that happen?" data-correct="0"
+ data-options='["No adjacent pair is left to count","The most frequent pair counts one","All 256 bytes have been merged","The text no longer decodes as UTF-8"]'
+ data-explain="`if not stats: break`: once ids has fewer than 2 elements there are no pairs. A count of 1 does not stop this code."></div>
+<div class="quiz" data-q="From lesson 1: a character is split across two tokens. What should decode do?" data-correct="2"
+ data-options='["Decode each token, then join strings","Raise an error for the first token","Join all bytes, then decode once","Skip the tokens that are incomplete"]'
+ data-explain="b''.join first, decode after, exactly as Tokenizer.decode does."></div>
+
+<h2>5. Do this in your repo</h2>
+<p>From <code>python/</code>, run <code>uv run python train.py</code> and read the first 20 merges. Pick two and say why they are frequent in an article about Kakashi. Then find the first merge built from an earlier merge. (This overwrites <code>models/basic.model</code>, which git ignores.)</p>
+
+<h2>Read next</h2>
+<p>Primary source: Karpathy, <a href="https://www.youtube.com/watch?v=zduSFxRajkE">Let's build the GPT Tokenizer</a>, the BPE sections.</p>
+<p class="note">Next lesson: <code>encode</code>, and why it applies the <i>earliest</i> merge first, not the most frequent pair in your input.</p>
+<div class="ask"><b>Ask me anything.</b> If any line is unclear, ask. A good test: explain the algorithm back to me in your own words.</div>
+</main><script src="../assets/bpe-stepper.js"></script><script src="../assets/quiz.js"></script></body></html>

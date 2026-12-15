@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 6: Special tokens</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0005-whitespace-lookahead.html">Lesson 5</a> · Lesson 6 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 7 of the roadmap</div>
+<h1>Special tokens: ids that merges never make</h1>
+<div class="win"><b>Your win today:</b> explain why <code>&lt;|endoftext|&gt;</code> typed by a user must not become the control token, and read <code>encode</code>'s three modes.</div>
+
+<h2>1. What they are</h2>
+<p>A <b>special token</b> is a string that maps straight to one id, outside the merge table. GPT-4's tokenizer has five (from your <code>GPT4Tokenizer</code>): <code>&lt;|endoftext|&gt;</code> = 100257, <code>&lt;|fim_prefix|&gt;</code> = 100258, <code>&lt;|fim_middle|&gt;</code> = 100259, <code>&lt;|fim_suffix|&gt;</code> = 100260, <code>&lt;|endofprompt|&gt;</code> = 100276. BPE never learns them: they are added by hand, and they act as signals to the model, such as "this document ended".
+<span class="src">Source: <code>tiktoken</code> <code>cl100k_base</code> through <code>gpt4.py</code>; background in <a href="https://www.youtube.com/watch?v=zduSFxRajkE">Karpathy's video</a>.</span></p>
+
+<h2>2. The danger, with real output</h2>
+<pre><code>s = "&lt;|endoftext|&gt;hello world"
+encode(s, allowed_special="all")  -> [100257, 15339, 1917]        one control token
+encode(s, allowed_special="none") -> [27, 91, 8862, 728, 428, 91, 29, 15339, 1917]
+                                     '&lt;' '|' 'endo' 'ft' 'ext' '|' '&gt;' 'hello' ' world'
+encode(s)                         -> ValueError: text contains the special token ...</code></pre>
+<p>If a user's text can contain the literal string <code>&lt;|endoftext|&gt;</code> and you encode it as the special token, they can inject a control signal into the model's input. That is why Karpathy lists "my LLM abruptly halted when it saw <code>&lt;|endoftext|&gt;</code>" among the tokenization quirks. Your default, <code>"none_raise"</code>, refuses loudly; <code>"none"</code> treats it as ordinary text; <code>"all"</code> or a <code>set</code> permits it.
+<span class="src">Source: <a href="https://github.com/karpathy/minbpe/blob/master/lecture.md">lecture.md</a> (quirks list); behaviour matches <code>tiktoken</code> in your tests (<code>tests/test_gpt4.py</code>).</span></p>
+
+<h2>3. The code</h2>
+<pre><code>names = sorted(special, key=len, reverse=True)           # longest first
+pattern = "(" + "|".join(regex.escape(n) for n in names) + ")"
+for part in regex.split(pattern, text):                  # parentheses KEEP the separators
+    if part in special: ids.append(special[part])
+    else:               ids.extend(self.encode_ordinary(part))</code></pre>
+<ul><li><code>regex.split</code> with a <b>capturing group</b> returns the delimiters too; without the parentheses they would be dropped.</li>
+<li><code>regex.escape</code> turns <code>|</code> and <code>&lt;</code> into literals; unescaped, <code>|</code> means "or".</li>
+<li>Longest first, so a token wins over its own prefix.</li>
+<li>Each ordinary part still goes through the whole chunk + BPE pipeline.</li></ul>
+
+<h2>4. Check yourself</h2>
+<div class="quiz" data-q="Where do special-token ids come from?" data-correct="1"
+ data-options='["They are learned as the most frequent pairs","They are added by hand outside the merges","They are the highest byte value in the text","They are found by the split regex pattern"]'
+ data-explain="BPE training never produces them; register_special_tokens just stores the string-to-id map."></div>
+<div class="quiz" data-q="A chat app encodes user text containing '<|endoftext|>' with allowed_special='all'. Risk?" data-correct="3"
+ data-options='["Decoding would fail with a KeyError","The text would be encoded twice over","Merges would not be applied to the rest","The user injects a real control token"]'
+ data-explain="The string becomes id 100257, the same signal the model sees between documents."></div>
+<div class="quiz" data-q="What does allowed_special='none' do with that string?" data-correct="0"
+ data-options='["Encodes it as ordinary text, as 7 pieces","Raises ValueError and refuses to encode","Silently deletes it from the input text","Encodes it as the single id 100257"]'
+ data-explain="It goes through the normal pipeline: '<', '|', 'endo', 'ft', 'ext', '|', '>'."></div>
+<div class="quiz" data-q="Why does regex.split get parentheses around the pattern?" data-correct="2"
+ data-options='["To make the match case-insensitive","To make the pattern run much faster","To keep the matched separators","To escape the pipe characters"]'
+ data-explain="A capturing group keeps the delimiters in the result list, which is where the specials are."></div>
+<div class="quiz" data-q="From lesson 3: which merge does encode apply first?" data-correct="1"
+ data-options='["The pair nearest the text start","The one with the lowest id","The one most common in the input","The one with the highest id"]'
+ data-explain="Lowest id means learned earliest; hence your earliest_pair."></div>
+
+<h2>5. Do this in your repo</h2>
+<p>Read the tests at <code>tests/test_gpt4.py</code> lines 99 to 126. Which test protects against the injection risk above?</p>
+<h2>Read or watch next</h2>
+<p>Primary source: Karpathy, <a href="https://www.youtube.com/watch?v=zduSFxRajkE">Let's build the GPT Tokenizer</a>, the special-tokens section.</p>
+<p class="note">Next lesson: GPT-4 parity: how to recover merges from tiktoken, and the byte shuffle.</p>
+<div class="ask"><b>Ask me anything.</b> For example: "why does the model need an end-of-text token at all?"</div>
+</main><script src="../assets/quiz.js"></script></body></html>

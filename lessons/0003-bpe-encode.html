@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 3: Encoding</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0002-bpe-training.html">Lesson 2</a> · Lesson 3 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 3 of the roadmap</div>
+<h1>Encoding: replay training, earliest merge first</h1>
+<div class="win"><b>Your win today:</b> explain <i>why</i> merge order matters, and read the five lines of <code>encode</code> without being fooled by a variable name.</div>
+
+<h2>1. Why the earliest merge goes first</h2>
+<p>A later merge may need a token that only an earlier merge creates: <code>(Z, a)</code> can't apply until <code>Z</code> exists. And earlier merges changed which neighbours training saw afterwards. Replaying them in the same order treats new text the way the training text was treated.
+<span class="src">Source: <a href="https://github.com/karpathy/minbpe/blob/master/exercise.md">minbpe exercise, step 1</a>.</span></p>
+
+<h2>2. Order changes the answer</h2>
+<p>Two merges, and neither depends on the other. They still compete for the same <code>b</code>:</p>
+<div class="stepper encode" data-merges='[["a","b"],["b","c"]]' data-text="abcbc"></div>
+<p>Same table in the other order, same text:</p>
+<div class="stepper encode" data-merges='[["b","c"],["a","b"]]' data-text="abcbc"></div>
+<p><code>[ab, c, bc]</code> versus <code>[a, bc, bc]</code>. Both decode to <code>abcbc</code>, but the ids differ, and a model only knows the ids it was trained on.</p>
+
+<h2>3. The code in <code>basic.py</code></h2>
+<pre><code>ids = list(text.encode("utf-8"))
+while len(ids) > 1:
+    stats = get_stats(ids)       # used only for its keys: the pairs present
+    least_frequent_pair = min(stats, key=lambda p: self.merges.get(p, float("inf")))
+    if least_frequent_pair not in self.merges:
+        break
+    ids = merge(ids, least_frequent_pair, self.merges[least_frequent_pair])</code></pre>
+<ul><li><b>The name misleads.</b> <code>least_frequent_pair</code> has nothing to do with frequency. It is the pair with the <i>lowest new id</i>, so the earliest learned. The counts in <code>stats</code> are never read. <code>_encode_chunk</code> in <code>regex_tokenizer.py</code> has the same name.</li>
+<li><code>merges.get(p, float("inf"))</code> gives unknown pairs an infinitely late rank, so they never win while a known pair exists.</li>
+<li>If even the winner is unknown, all pairs are unknown: stop.</li></ul>
+<p class="note">Cost: each loop rescans all the ids. Fine for a word, slow for a long document. Splitting into chunks and caching them (a later lesson) attacks exactly this.</p>
+
+<h2>4. Check yourself</h2>
+<div class="quiz" data-q="Which pair does encode merge at each step?" data-correct="2"
+ data-options='["The most frequent one in this input","The most frequent one during training","The one with the lowest new id","The one nearest the start of text"]'
+ data-explain="Lowest new id means learned earliest. Frequencies are not stored in the model at all."></div>
+<div class="quiz" data-q="Merges: (t,h) then (h,e). What does encode('the') give?" data-correct="0"
+ data-options='["[th, e]","[t, he]","[t, h, e]","[th, he]"]'
+ data-explain="(t,h) is earlier. After it, h is used up, so (h,e) no longer occurs."></div>
+<div class="quiz" data-q="You swap two lines in basic.model. What is the main risk?" data-correct="1"
+ data-options='["Loading always fails with an error","The ids and the splits change silently","Decoding stops returning the original","Training starts again from the beginning"]'
+ data-explain="load assigns ids by line position, so ids and merge priority change. Often nothing raises, unless a line refers to an id not yet created."></div>
+<div class="quiz" data-q="From lesson 2: what does a saved model contain?" data-correct="1"
+ data-options='["Pairs and their counts","Pairs in learned order","Tokens and their counts","Text in compressed form"]'
+ data-explain="One 'a b' line per merge; position gives the id."></div>
+
+<h2>5. Do this in your repo</h2>
+<p>In <code>basic.py</code> (and <code>_encode_chunk</code>), rename <code>least_frequent_pair</code> to a name that says what it is, then run <code>uv run pytest -q</code>. Choosing the name is the test of understanding.</p>
+
+<h2>Read next</h2>
+<p>Primary source: Karpathy, <a href="https://www.youtube.com/watch?v=zduSFxRajkE">Let's build the GPT Tokenizer</a>, the encoding section.</p>
+<p class="note">Next lesson: regex splitting, and why <code> the</code> and <code>the</code> are different tokens to an LLM.</p>
+<div class="ask"><b>Ask me anything.</b> Try explaining to me why a tokenizer stores order but no frequencies.</div>
+</main><script src="../assets/encode-stepper.js"></script><script src="../assets/quiz.js"></script></body></html>

@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lesson 7: GPT-4 parity</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<nav class="crumbs"><a href="0006-special-tokens.html">Lesson 6</a> · Lesson 7 · <a href="../reference/glossary.html">Glossary</a></nav>
+<div class="kicker">Phase 6 of the roadmap</div>
+<h1>GPT-4 parity: recover the merges, handle the byte shuffle</h1>
+<div class="win"><b>Your win today:</b> explain how <code>gpt4.py</code> rebuilds a merge table from a table that has no merges in it, and why the base ids are shuffled.</div>
+
+<h2>1. What tiktoken gives you</h2>
+<p><code>enc._mergeable_ranks</code> for <code>cl100k_base</code> is a dict <code>{token_bytes: rank}</code> with 100,256 entries: 256 single bytes plus 100,000 longer tokens. It stores <b>no pairs</b>, and no record of how a token was built. Your model, by contrast, stores <code>(a, b) -> new_id</code>. To compare the two you must <b>recover</b> the pairs.
+<span class="src">Source: <a href="https://github.com/openai/tiktoken">tiktoken</a> (a private attribute, so it can change); your <code>gpt4.py</code>.</span></p>
+
+<h2>2. The trick: replay BPE on the token itself</h2>
+<p>A token with rank R was created by one merge, when only tokens with a rank below R existed. So: split the token into single bytes, then apply merges using <b>only ranks below R</b>, always the lowest rank first (lesson 3 again). It must end with exactly two pieces: that pair is the merge.</p>
+<pre><code>bpe(ranks, b" the", 279)  -> [b" th", b"e"]        so (rank of " th", rank of "e") -> 279
+bpe(ranks, b"hello", 15339) -> [b"h", b"ello"]
+bpe(ranks, b"ing", 287)   -> [b"in", b"g"]</code></pre>
+<p><code>recover_merges</code> does this for all tokens longer than one byte and gets 100,000 merges, with an <code>assert</code> that each splits into exactly 2. Your tests then confirm the ids equal tiktoken's. The very first merge, rank 256, is two spaces: <code>(220, 220)</code>.</p>
+
+<h2>3. The byte shuffle</h2>
+<p>In GPT-4's table the single bytes are <b>not</b> ids 0 to 255 in byte order. They are a permutation of 0 to 255:</p>
+<table><tr><th>byte</th><th>0x00</th><th>0x01</th><th>newline</th><th>space</th><th>'0'</th><th>'A'</th><th>'a'</th><th>0xFF</th></tr>
+<tr><td>GPT-4 id</td><td>188</td><td>189</td><td>198</td><td>220</td><td>15</td><td>32</td><td>64</td><td>187</td></tr></table>
+<p>Merges are written in terms of those ids, so before BPE you must translate each raw byte to its GPT-4 id: <code>byte_shuffle = {b: ranks[bytes([b])]}</code>. That is all <code>_encode_chunk</code> does in <code>gpt4.py</code> before it calls the parent. Karpathy's version calls the origin of the shuffle "probably historical"; I did not find a documented reason, so I won't invent one.
+<span class="src">Source: <a href="https://github.com/karpathy/minbpe/blob/master/minbpe/gpt4.py">minbpe gpt4.py</a> comments.</span></p>
+<p><b>A design difference worth noticing:</b> minbpe also has an <i>inverse</i> shuffle in <code>decode</code>. Yours doesn't need one: your <code>self.vocab</code> maps each id straight to its real bytes (<code>{rank: token}</code>), so joining and decoding is already correct. The shuffle exists only at the input of encode.</p>
+
+<h2>4. Check yourself</h2>
+<div class="quiz" data-q="Why must merges be recovered rather than read?" data-correct="3"
+ data-options='["tiktoken hides them behind encryption","Its ranks are stored in random order","The merges are stored as regular expressions","The table has token bytes, not the pairs"]'
+ data-explain="mergeable_ranks is {bytes: rank}; each token's two parents are not recorded."></div>
+<div class="quiz" data-q="Why does bpe() stop applying merges at ranks below max_rank?" data-correct="0"
+ data-options='["The token was built when only earlier ranks existed","Higher ranks are always slower to compute here","Ranks above that are special tokens only","It prevents the loop from running forever"]'
+ data-explain="Using a merge ranked above the token would use something created after it, so the split would be wrong."></div>
+<div class="quiz" data-q="Byte 97 ('a') has GPT-4 id 64. What happens if encode skips the shuffle?" data-correct="2"
+ data-options='["Decoding raises an error immediately","Everything is correct but slightly slower","The wrong ids are matched against merges","Only the non-ASCII characters would change"]'
+ data-explain="The merges expect id 64 for 'a'; with 97 you would look up pairs of different bytes, giving wrong tokens."></div>
+<div class="quiz" data-q="Why does your GPT4Tokenizer need no inverse shuffle in decode?" data-correct="1"
+ data-options='["Because decode never runs on single bytes","Its vocab already maps ids to real bytes","Because Python sorts the ids on its own","Since the shuffle is its own inverse"]'
+ data-explain="vocab[rank] holds the real byte string, so b''.join(...) gives the right bytes."></div>
+<div class="quiz" data-q="From lesson 6: which mode raises ValueError on text containing <|endoftext|>?" data-correct="1"
+ data-options='["allowed_special=\"none\"","the default, \"none_raise\"","allowed_special=\"all\"","a set containing it"]'
+ data-explain="none_raise is the default; none treats it as plain text."></div>
+
+<h2>5. Do this in your repo</h2>
+<p>Run <code>scrarch.py</code> (the typo is yours; I'd rename it to <code>scratch_tiktoken.py</code>) and look at the printed tokens for ranks 0, 1, 32, 188. Then answer: which byte is rank 188?</p>
+<h2>Read or watch next</h2>
+<p>Primary source: Karpathy, <a href="https://www.youtube.com/watch?v=zduSFxRajkE">Let's build the GPT Tokenizer</a>, the section on GPT-4 and tiktoken.</p>
+<p class="note">Next lesson: the optimizations of Phase 8, starting with "count each distinct chunk once".</p>
+<div class="ask"><b>Ask me anything.</b> For example: "why does every recovered token split into exactly two parts?"</div>
+</main><script src="../assets/quiz.js"></script></body></html>
